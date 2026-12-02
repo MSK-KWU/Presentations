@@ -2,9 +2,11 @@
 # xaringan::inf_mr('Paper_review/2022 (RA-L) R3LIVE_ver2/r3live.Rmd')
 # pagedown::chrome_print('Paper_review/2022 (RA-L) R3LIVE_ver2/r3live.html')
 title: "R3LIVE: A Robust, Real-time, RGB-colored, LiDAR-Inertial-Visual tightly-coupled state Estimation and mapping package"
-subtitle: "2022 (RA-L)"
+subtitle: "2022 (ICRA)"
 author: |
-  Jiarong Lin and Fu Zhang
+  Jiarong Lin and Fu Zhang<br>
+  <span style="font-size: 75%; color: #BBBBBB;">Department of Mechanical Engineering, The University of Hong Kong</span><br><br>
+  <span style="font-size: 85%;">Minsu Kim</span>
  
 # author: |
 #   <span class="author-line">Xiaobiao Du<sup>1,3</sup>, Yida Wang<sup>3</sup>, KunZhan<sup>3</sup>, XinYu<sup>2∗</sup>
@@ -179,7 +181,7 @@ $$\mathbf{P} = \left[{}^G\mathbf{p}_x,\, {}^G\mathbf{p}_y,\, {}^G\mathbf{p}_z,\,
 ### LIO subsystem
 
 - LIO subsystem은 Fast-LIO2를 기반으로 함
-   - 그냥 Fast-LIO2임
+   - Just Fast-LIO2
 - point cloud를 사용해 Geometry sturcture를 구성함(LIO-based SLAM)
 
 .center[

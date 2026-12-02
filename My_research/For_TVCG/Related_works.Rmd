@@ -1,5 +1,5 @@
 ---
-title: "For TVCG : Related_works"
+title: "Sensor Fusion for Real-time LiDAR-Inertial-Visual Odometry and Mapping : A Review"
 subtitle: 
 author: |
   Minsu Kim
@@ -7,7 +7,7 @@ author: |
 # author: |
 #   <span class="author-line">Xiaobiao Du<sup>1,3</sup>, Yida Wang<sup>3</sup>, KunZhan<sup>3</sup>, XinYu<sup>2∗</sup>
 #   <span class="affiliation"><sup>1</sup>University of Technology Sydney, <sup>2</sup>Adelaide University, <sup>3</sup>Li Auto Inc</span>
-date: 2026.07
+date: 2026.12.03
 
 
 output:
@@ -946,7 +946,6 @@ $$\begin{aligned}
   - Visual SfM, SPNet, GPR 3가지의 densification strategy
 - LiDAR 기반 geomtry loss, Silhouette image도 loss 사용
   - LiDAR의 geometry 특성을 신뢰함
-- 
 
 
 

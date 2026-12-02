@@ -180,7 +180,7 @@ $$\mathbf D(\boldsymbol{\rho})=\sum_{i=1}^{n}d_i\alpha_iT_i,\qquad\mathbf O(\bol
         - Point의 Color를 사용해 Zero-degree SH로 설정하고, opacity, rotation은 identity
         - Scale은 aliasing artifact를 방지하기 위해 $\frac{d}{f} \mathbf{e}$ 로 초기화
   - Background가 빈 채로 학습하면 quality 저하를 야기할 수 있어서, 추가로 sky gaussian을 추가로 생성
-        - World origin 중심으로 아주 radius를 가정하고, 이 radius의 위치에 하늘색과 비슷한 색(RGB로 조정)과 $o_b = 0.7$로 초기화
+        - World origin 중심으로 아주 큰 radius를 가정하고, 이 radius의 위치에 하늘색과 비슷한 색(RGB로 조정)과 $o_b = 0.7$로 초기화
 ---
 # Method
 #### ii. Expansion of Gaussian Map
@@ -206,18 +206,6 @@ $$\mathcal{L}=(1-\lambda)\left\|\mathbf{E}[\mathbf{C}]-\bar{\mathbf{C}}\right\|_
 - Optimization target: Gaussian의 position, scale, rotation, opacity, SH appearance와 exposure $\mathbf{E}$
 - **Camera pose는 Coco-LIC의 추정값을 고정하여 사용**
 
----
-# Experiments
-
-.pull-left[
-<img src="fig/gaussian_lic_tab1.png" width=100%>
-]
-
-
-.pull-right[
-<img src="fig/gaussian_lic_tab2.png" width=100%>
-]
-
 
 ---
 # Experiments
@@ -237,6 +225,20 @@ $$\mathcal{L}=(1-\lambda)\left\|\mathbf{E}[\mathbf{C}]-\bar{\mathbf{C}}\right\|_
 .pull-right[
 <img src="fig/gaussian_lic_result.png" width=100%>
 ]
+
+---
+# Experiments
+
+.pull-left[
+<img src="fig/gaussian_lic_tab1.png" width=100%>
+]
+
+
+.pull-right[
+<img src="fig/gaussian_lic_tab2.png" width=100%>
+]
+
+
 
 ---
 # Conclusion

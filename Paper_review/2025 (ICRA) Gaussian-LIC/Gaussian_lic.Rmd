@@ -1,0 +1,345 @@
+---
+title: "Gaussian-LIC: Real-Time Photo-Realistic SLAM with Gaussian Splatting and LiDAR-Inertial-Camera Fusion"
+subtitle: 
+author: |
+  <span style="font-size: 72%;">
+  Xiaolei Lang<sup>1,&dagger;</sup>, Laijian Li<sup>1,&dagger;</sup>, Chenming Wu<sup>2</sup>, Chen Zhao<sup>2</sup><br>
+  Lina Liu<sup>1</sup>, Yong Liu<sup>1</sup>, Jiajun Lv<sup>1,&#8727;</sup>, Xingxing Zuo<sup>3,&#8727;</sup><br><br>
+  <span style="font-size: 83%; color: #BBBBBB;">
+  <sup>1</sup> Institute of Cyber-Systems and Control, Zhejiang University, China<br>
+  <sup>2</sup> Baidu VIS, China &emsp; <sup>3</sup> California Institute of Technology, USA<br>
+  <sup>&dagger;</sup> Equal contribution &emsp; <sup>&#8727;</sup> Corresponding authors
+  </span><br><br>
+  Presented by <strong>Minsu Kim</strong>
+  </span>
+date: 2026.12.03
+
+
+output:
+  xaringan::moon_reader:
+    lib_dir: libs
+    css:
+      - default
+      - default-fonts
+      - swan/swan.css
+      - swan/tachyons_ext.css
+      - logo-bottom-right.css
+    includes:
+      after_body: logo-bottom-right.html
+    nature:
+      highlightStyle: github  
+      highlightLines: true
+      countIncrementalSlides: false
+      ratio: '16:9'
+  pdf_document:
+    latex_engine: xelatex
+
+
+---
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+```
+
+class: title-slide
+count: false
+
+
+
+# Contents
+
+1. Introduction
+2. Related Work
+3. Method
+4. Experiments
+5. Conclusion
+
+---
+# Introduction
+- 이때 당시에 NeRF, 3DGS로 SLAM하는 논문들이 많이 나왔었음
+- 다만, 대부분의 논문들이 실내환경에서 실험함
+    - bounded scene이고, sensor modality가 RGB, RGB-D가 대부분이었음
+          - PSNR 경쟁..
+- 넓은 야외환경에서는 고려해야할 요소가 많음
+  - 실내에서도 동일하지만, 센서의 급격한 이동
+  - 이동에 따른 조도변화
+  - 실시간 처리속도 확보
+---
+# Introduction
+- 앞서 언급한 문제들을 해결하기 위해, 저자들의 contribution은 다음과 같음
+  1. LiDAR-Inertial-Camera(LIC) 기반 unbounded scene에서의 안정적인 Real-time SLAM
+  2. LiDAR와 Visual-SfM point를 함께 사용하여, LiDAR의 빈 공간을 보완
+  3. C++, CUDA만으로 구현 > 실시간 처리속도 확보
+  4. 여러 public outdoor LIC dataset에서 실험 > Rendering, Trajectory 모두 준수한 성능
+.center[
+<img src="fig/gaussian_lic.png" width=100%>
+]
+
+---
+# Related Work
+- RGB, RGB-D 기반 SLAM
+  - NeRF 기반 SLAM
+        - 대부분 indoor scene에서 실험하며, NeRF 특성상 실시간성 달성이 어려움
+        - Co-SLAM, ESLAM, Point-SLAM, NICE-SLAM 등
+  - 3D Gaussian Splatting 기반 SLAM
+        - NeRF 기반 방식과 달리 기존 SLAM pipeline에 쉽게 통합 가능
+              - Explicit한 3DGS!
+        - SGS SLAM, NEDS-SLAM, GS-ICP SLAM, CG-SLAM, RTG-SLAM등
+- Multi-modal SLAM(LiDAR, IMU)
+  - 이미지 기반 SLAM은 조명이 좋은 실내에서는 좋을 수 있으나, 야외에서 어려울 수 있음
+        - LiDAR, IMU와 같은 센서가 필요함
+  - DrivingGaussian, StreetGaussian, LetsGo 등 
+        - LiDAR+IMU+Camera 기반 실시간 SLAM + Rendering
+
+---
+# Method
+- Coco-LIC에 기반한 Gaussian Splatting 논문
+  - Coco-LIC는 **Blackbox**
+      - Gaussian LIC도 **Coco-LIC의 pose**를 그대로 사용한다고 언급
+  - 매 0.1초마다 factor graph optimization 수행
+      - **LiDAR factor**: 각 point timestamp에서 scan-to-map point-to-plane residual
+      - **Visual factor**: 최신 image timestamp에서 LiDAR map point의 reprojection residual
+      - **IMU factor**: 각 raw IMU timestamp에서 spline derivative와 측정값 비교
+      - 모든 factor가 동일한 B-spline control points와 IMU bias를 공동 최적화
+  - 따라서, 매 0.1초마다 각 센서의 측정 시각에서 LiDAR·Camera·IMU factor를 생성하고, 
+  이를 이용해 하나의 continuous-time B-spline의 control point와 IMU bias를 공동 최적화한다.
+
+
+<!-- ---
+# Gaussian LIC
+- 최신 이미지 기준으로 얻은 pose와 최근 0.1초간의 LiDAR point를 이미지에 투영하고, 이 때 얻은 colorized point cloud를 함께 Gaussian mapping에 전달 -->
+
+---
+# Method
+- 이렇게 결정된 Non-uniform B-Spline에 Camera timestamp 기준 query로 얻은 pose를 input으로 사용
+- Gaussian LIC에서는 output pose만 받아서 사용
+- Camera pose는 0.1초마다 가장 마지막 camera frame을 사용
+  - LiDAR가 10Hz로 동작해서 이러지 않았을까?
+.center[
+<img src="fig/gaussian_lic_CTSLAM_concept.png" width=90%>
+]
+
+---
+# Method 
+### I. Preliminaries
+.pull-left[
+**3D Gaussian의 파라미터**
+
+- Position: $\boldsymbol{\mu}\in\mathbb{R}^{3}$
+- Scale: $\mathbf{S}=\mathrm{diag}(s_x,s_y,s_z)$
+- Rotation: $\mathbf{R}\in SO(3)$
+- Opacity: $o\in\mathbb{R}$
+- Appearance: degree-3 $\mathbf{SH}\in\mathbb{R}^{48}$
+
+Scale과 rotation으로 anisotropic Gaussian의 3D covariance를 구성:
+
+$$
+\boldsymbol{\Sigma}
+=
+\mathbf{R}\mathbf{S}\mathbf{S}^{T}\mathbf{R}^{T}
+$$
+]
+
+.pull-right[
+**Camera image로 projection**
+
+World Gaussian의 mean을 camera frame으로 변환:
+
+$$\hat{\boldsymbol{\mu}}={}^{C}\mathbf{R}_{W}\boldsymbol{\mu}+
+{}^{C}\mathbf{p}_{W}, \quad d =\mathbf e_3^{T}\hat{\boldsymbol{\mu}}$$
+
+3D mean과 covariance를 image plane의 2D Gaussian으로 변환:
+
+$$\boldsymbol{\mu}=\pi_c\!\left(\frac{\hat{\boldsymbol{\mu}}}{d}\right)$$
+
+$$\boldsymbol{\Sigma} =
+\left[\mathbf J\,{}^{C}\mathbf R_W\boldsymbol{\Sigma}({}^{C}\mathbf R_W)^{T}\mathbf J^{T}\right]_{2\times2}$$
+
+즉, 3D ellipsoid를 image 위의 **2D Gaussian ellipse**로 splatting.
+]
+
+---
+# Method 
+
+.pull-left.f-85[
+**2D Gaussian의 pixel weight**
+
+Image pixel을 $\boldsymbol{\rho}=[u\;\;v]^T$라 할 때, $i$번째 Gaussian의 opacity contribution은:
+
+$$
+\alpha_i(\boldsymbol{\rho})
+=
+o_i\exp \left(
+-\frac{1}{2}
+(\boldsymbol{\mu}'_i-\boldsymbol{\rho})^T
+(\boldsymbol{\Sigma}'_i)^{-1}
+(\boldsymbol{\mu}'_i-\boldsymbol{\rho})
+\right)
+$$
+
+- $o_i$: Gaussian의 opacity
+- $\boldsymbol{\mu}'_i,\boldsymbol{\Sigma}'_i$: projected 2D mean과 covariance
+- Gaussian 중심에 가까운 pixel일수록 $\alpha_i$가 커짐
+]
+
+.pull-right.f-85[
+**Alpha Blending**
+
+Gaussian을 camera depth 순으로 정렬하고, 앞쪽 Gaussian을 통과한 transmittance를:
+
+$$T_i=\prod_{j=1}^{i-1}(1-\alpha_j)$$
+
+로 정의하면:
+
+$$\mathbf C(\boldsymbol{\rho})=\sum_{i=1}^{n}\mathbf c_i\alpha_iT_i$$
+
+$$\mathbf D(\boldsymbol{\rho})=\sum_{i=1}^{n}d_i\alpha_iT_i,\qquad\mathbf O(\boldsymbol{\rho})
+=\sum_{i=1}^{n}\alpha_iT_i$$
+
+- $\mathbf c_i$: SH에서 계산한 view-dependent RGB
+- $d_i$: camera frame에서의 Gaussian depth
+- $\mathbf O$: 누적 opacity map
+]
+
+---
+# Method
+### II. Multimodal Odometry and Mapping Data Preparation
+
+- 여기서부터가 Gausian LIC의 주요 method 시작
+- Coco-LIC로 최적화가 끝난 pose는 10Hz로 출력됨
+- 실시간성을 위해서는 출력된 pose에서 **정확한 초기화**가 중요
+    - 이 때 LiDAR point를 사용하여 initialization
+        - LiDAR는 매우 좋은 geometry prior!
+    - LiDAR point를 전부 다 쓸 수 없으니 1/$N_l$ 비율로 downsampling
+    - World 좌표계로 transformation 한 뒤, 가장 최신 camera pose에 projection
+    - FOV 밖의 점은 제거
+---
+# Method
+- LiDAR의 Geometry prior는 강력하지만, 단점이 있음
+    1. 고정형 LiDAR는 전방만 바라보기에, 전체방향을 볼 수 없음
+        - 다만 Camera와 FoV가 비슷하다는 점에서 Calibration 하기에는 용이함
+    2. 회전형 LiDAR는 모든 방향을 scan하지만, 상대적으로 상/하 FoV가 작음
+        - Camera는 봤지만, LiDAR point가 없을 수 있음
+- 위 문제를 해결하기 위해서, triangulated SFM point를 추가하여 부족한 부분을 보완
+  - LiDAR point가 중요한 initialization prior기 때문에 이 또한 중요
+
+---
+# Method
+
+.center.nt-02[
+<img src="fig/coco_lic_result.png" width=70%>
+]
+
+---
+# Method 
+### III. Photo-Realistic Mapping using Gaussian Splatting
+#### i. Initialization of 3D Gaussians
+- Mapping module은 reconstruction을 수행하기 위해 tracking module로부터 camera pose, undistorted image, 3D points(LiDAR + SfM)로 구성
+- 먼저, Gaussian을 Initialization을 수행
+  - 받은 모든 frame에 대해서 Gaussian을 생성
+        - Point의 Color를 사용해 Zero-degree SH로 설정하고, opacity, rotation은 identity
+        - Scale은 aliasing artifact를 방지하기 위해 $\frac{d}{f} \mathbf{e}$ 로 초기화
+  - Background가 빈 채로 학습하면 quality 저하를 야기할 수 있어서, 추가로 sky gaussian을 추가로 생성
+        - World origin 중심으로 아주 큰 radius를 가정하고, 이 radius의 위치에 하늘색과 비슷한 색(RGB로 조정)과 $o_b = 0.7$로 초기화
+---
+# Method
+#### ii. Expansion of Gaussian Map
+- 매 5번째 frame을 keyframe으로 선택하고, 최근 5개 frame에서 전달받은 3D point들을 하나의 point cloud로 병합
+  - 첫 keyframe은 이전 5개 frame의 **모든 point** 사용해서 bootstrap
+   - 이후 keyframe에서는 기존 Gaussian map의 opacity map을 rendering하고, 
+   $\mathbf{M}=\mathbf{O}<\tau$인 pixel로 projection되는 병합 point만 새로운 Gaussian으로 초기화
+        - **새롭게 관측되는 영역**에만 Gaussian 추가
+
+---
+# Method
+#### iii. Optimization
+
+- 현재 입력 frame이 keyframe이면, 전체 keyframe 중 $K$개를 random sampling
+  - 선택된 keyframe의 순서를 shuffle하고 각 viewpoint에서 image를 re-rendering
+  - 과거 keyframe을 함께 사용하여 global consistency를 유지
+$$\mathcal{L}=(1-\lambda)\left\|\mathbf{E}[\mathbf{C}]-\bar{\mathbf{C}}\right\|_1+\lambda\mathcal{L}_{D\text{-}SSIM}$$
+      - $\mathbf{C}$: Gaussian map에서 rendering한 image
+      - $\bar{\mathbf{C}}$: 실제 camera image
+      - $\mathbf{E}$: camera exposure 보정을 위한 $3\times4$ affine matrix
+      - Optimization target: Gaussian의 position, scale, rotation, opacity, SH appearance와 exposure $\mathbf{E}$
+
+
+---
+# Experiments
+### Hardware
+- CPU : Intel i7-8700CPU
+- GPU : NVIDIA RTX 3090
+- RAM : 32GB
+
+---
+# Experiments
+
+.pull-left.f-80[
+- 총 3개의 public LiDAR–Inertial–Camera dataset에서 9개 sequence를 평가
+  - **FAST-LIVO**: solid-state LiDAR
+    - hku2 (f0), LiDAR Degenerate (f1), Visual Challenge (f2)
+  - **R3LIVE**: solid-state LiDAR
+    - hku campus seq 00 (r0), degenerate seq 00 (r1), degenerate seq 01 (r2)
+  - **MCD**: mechanical spinning LiDAR
+    - tuhh day 02 (m0), day 03 (m1), day 04 (m2)의 일부 구간
+- FAST-LIVO/R3LIVE: $640\times512$, MCD: $640\times480$
+- Stereo image가 제공되면 left image만 사용
+]
+
+.pull-right[
+<img src="fig/gaussian_lic_result.png" width=100%>
+]
+
+---
+# Experiments
+
+.center[
+<img src="fig/gaussian_lic_tab1.png" width="100%" alt="Gaussian-LIC Table I. Rendering performance on public multimodal datasets.">
+]
+
+---
+# Experiments
+
+.center[
+<img src="fig/gaussian_lic_tab2.png" width="70%" alt="Gaussian-LIC Table II. Runtime on sequence f0.">
+<img src="fig/tab_3.png" width="70%">
+]
+
+---
+# Experiments
+
+
+.center[
+<img src="https://xingxingzuo.github.io/gaussian_lic/static/images/r1.gif" width="60%" alt="Gaussian-LIC demo on the R3LIVE r1 sequence">
+]
+
+---
+# Experiments
+
+
+.center[
+<img src="https://xingxingzuo.github.io/gaussian_lic/static/images/f2.gif" width="60%" alt="Gaussian-LIC demo on the R3LIVE r1 sequence">
+]
+
+---
+# Experiments
+
+
+.center[
+<img src="https://xingxingzuo.github.io/gaussian_lic/static/images/r0.gif" width="60%" alt="Gaussian-LIC demo on the R3LIVE r1 sequence">
+]
+---
+# Conclusion
+- LIC(LiDAR, IMU, Camera) 기반 unbounded scene 에서의  Real-time SLAM
+  - 실제로 기존의 outdoor LIC dataset으로 잘됐음
+  - Rendering은 준수한 성능
+      - Pose estimation은..(ATE, RPE도 없다. Coco-LIC가 다 해서 그런듯)
+      - Pose refinement에 대한 내용은 없음
+- LiDAR의 빈 공간을 Visual-SfM을 통해 보완하였음
+  - LiDAR의 FoV 한계로 인한 scene의 artifacts 생성 억제
+  - Sky Gaussian도 추가해서 학습 시 부족한 부분들을 충분히 보완하려고 노력
+        - 다만, Heuristic 한 부분이 있고(최대 반지름을 설정), 그렇게 의미있었는지도 모르겠음(큰 차이 없음)
+
+
+
+<!-- xaringan::inf_mr('Presentations/Paper_review/2025 (ICRA) Gaussian-LIC/Gaussian_lic.Rmd') -->
+<!-- pagedown::chrome_print('My_research/For_TVCG/Related_works.html') -->

@@ -9,7 +9,7 @@ This is a project file of presentations started from 2025.01.13
 
 | 발표 자료 | 링크 |
 |---|---|
-| Sensor Fusion for Real-time LiDAR-Inertial-Visual Odometry and Mapping : A Review | [슬라이드 보기](https://msk-kwu.github.io/Presentations/My_research/For_TVCG/Related_works.html) |
+| Sensor Fusion for Real-time LiDAR-Inertial-Visual Odometry and Mapping : A Review | [슬라이드 보기](https://msk-kwu.github.io/Presentations/My_research/For_TVCG/Related_works.html?rev=e798d3e27e42) |
 | VolSplat (ECCV 2026) | [슬라이드 보기](https://msk-kwu.github.io/Presentations/Paper_review/2026%20%28ECCV%29%20VolSplat/VolSplat_presentation.html) |
 | RMGS-SLAM (arXiv 2026) | [슬라이드 보기](https://msk-kwu.github.io/Presentations/Paper_review/2026%20%28arXiv%29%20RMGS-SLAM/rmgs_slam.html) |
 | f4splat (arXiv 2026) | [슬라이드 보기](https://msk-kwu.github.io/Presentations/Paper_review/2026%20%28arXiv%29%20f4splat/f4splat.html) |

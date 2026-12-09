@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="" xml:lang="">
+  <head>
+    <title>Gaussian-LIC2: LiDAR-Inertial-Camera Gaussian Splatting SLAM</title>
+    <meta charset="utf-8" />
+    <script src="libs/header-attrs-2.30/header-attrs.js"></script>
+    <link href="libs/remark-css-0.0.1/default.css" rel="stylesheet" />
+    <link href="libs/remark-css-0.0.1/default-fonts.css" rel="stylesheet" />
+    <link rel="stylesheet" href="swan/swan.css" type="text/css" />
+    <link rel="stylesheet" href="swan/tachyons_ext.css" type="text/css" />
+    <link rel="stylesheet" href="logo-bottom-right.css" type="text/css" />
+  </head>
+  <body>
+    <textarea id="source">
+class: center, middle, inverse, title-slide
+
+.title[
+# Gaussian-LIC2: LiDAR-Inertial-Camera Gaussian Splatting SLAM
+]
+.subtitle[
+## 2026 (IJRR) · arXiv v2 Review with v3 Results
+]
+.author[
+### <p><span style="font-size: 72%;">
+Xiaolei Lang<sup>1,†</sup>, Jiajun Lv<sup>1,†</sup>, Kai Tang<sup>1</sup>, Laijian Li<sup>1</sup><br>
+Jianxin Huang<sup>1</sup>, Lina Liu<sup>1</sup>, Yong Liu<sup>1,∗</sup>, Xingxing Zuo<sup>2,∗</sup><br><br>
+<span style="font-size: 83%; color: #BBBBBB;">
+<sup>1</sup> Institute of Cyber-Systems and Control, Zhejiang University, China<br>
+<sup>2</sup> Department of Robotics, Mohamed Bin Zayed University of Artificial Intelligence<br>
+<sup>†</sup> Equal contribution   <sup>∗</sup> Corresponding authors
+</span><br><br>
+Presented by <strong>Minsu Kim</strong>
+</span></p>
+]
+
+---
+
+
+
+
+class: title-slide
+count: false
+
+# Contents
+
+1. Gaussian LIC2
+2. Continuous-Time Trajectory and LiDAR-Inertial-Camera Fusion
+3. Data Preparation and Real-Time Gaussian Mapping
+4. Experiments
+5. Conclusion
+
+---
+# Gaussian LIC2
+
+- Gaussian LIC의 후속 논문. Continuous-time odometry와 online 3DGS mapping을 기반으로 함
+- **Gaussian 초기화** LiDAR blind area를 visual triangulation 대신 SPNet depth completion으로 보완
+- **Mapping** 실제 LiDAR depth를 loss에 쓰고, CUDA rasterizer에서 RGB·depth·opacity 연산을 가속
+- **Tracking** Option 2에서 Gaussian map으로 보정한 자세를 continuous-time factor graph에 넣음
+
+---
+# Method
+
+&lt;img src="fig/gaussian_lic_2.png" width=100%&gt;
+
+---
+# Method
+### Continuous-Time Trajectory Formulation
+
+.pull-left.f-70[
+- Coco-LIC의 non-uniform B-spline. `\(k=3\)`은 control point 4개, `\(\lambda_j(t)\)`는 누적 spline 가중치
+
+**Translation `\((\mathbf t\in\mathbb R^3)\)`**
+
+`$$\mathbf t(t)=\mathbf t_{i-k}+\sum_{j=1}^{k}\lambda_j(t)
+\left(\mathbf t_{i-k+j}-\mathbf t_{i-k+j-1}\right)$$`
+
+**Rotation `\((\mathbf R\in SO(3))\)`**
+
+`$$\begin{aligned}
+\Delta\boldsymbol\phi_j&amp;=\operatorname{Log}\!\left(\mathbf R_{i-k+j-1}^{-1}\mathbf R_{i-k+j}\right)\\
+\mathbf R(t)&amp;=\mathbf R_{i-k}\prod_{j=1}^{k}\operatorname{Exp}\!\left(\lambda_j(t)\Delta\boldsymbol\phi_j\right)
+\end{aligned}$$`
+
+`$$\mathbf T(t)=\begin{bmatrix}\mathbf R(t)&amp;\mathbf t(t)\\
+\mathbf 0^\top&amp;1\end{bmatrix}$$`
+
+]
+
+.pull-right.nt-05[
+&lt;img src="fig/gaussian_lic_2_front.png" style="width:110%; max-width:none;"&gt;
+]
+
+---
+# Method
+#### 3D Gaussian Splatting Representation
+
+- Gaussian마다 중심, scale, rotation, opacity, SH를 가짐
+- Pixel에서 앞쪽 Gaussian부터 쌓음. `\(\alpha_i\)`는 각 Gaussian의 pixel opacity, `\(w_i\)`는 앞에서 가려지는 정도까지 반영한 가중치
+
+`$$\begin{aligned}
+w_i&amp;=\alpha_i\prod_{j&lt;i}(1-\alpha_j)\\
+\hat{\mathbf C}&amp;=\sum_i w_i\mathbf c_i,\qquad
+\hat D=\sum_i w_i d_i,\qquad
+\hat O=\sum_i w_i
+\end{aligned}$$`
+
+- `\(\hat O&lt;1\)`이면 depth의 가중치 합도 1보다 작음. Mapping에서는 `\(\hat D/\hat O\)`를 LiDAR depth와 비교
+
+---
+# LiDAR-Inertial-Camera Fusion
+#### A. Trajectory Extension
+
+- 새 구간 `\(\left\lbrack t_{\kappa-1},t_\kappa\right)\)`마다 LiDAR와 IMU 측정을 모음. `\(t_\kappa-t_{\kappa-1}=0.1\,\mathrm{s}\)`
+- IMU로 추정한 운동의 크기에 따라 control point를 추가하고, 구간 안에서 가장 최근 image 한 장을 사용
+- Image timestamp `\(t\)`에서 IMU spline을 조회하고 extrinsic을 적용해 `\({}^{w}\mathbf T_c(t)\)`를 얻음
+- Factor graph에서 spline control point와 IMU bias를 함께 최적화
+
+---
+# LiDAR-Inertial-Camera Fusion
+#### B. Continuous-Time Factor Graph · LiDAR Factor
+
+.f-85[
+- 측정 시각 `\(t\)`의 자세로 LiDAR point를 world로 옮기고, ikd-Tree에서 최근접 5점을 찾아 평면을 맞춤
+
+`$$\begin{aligned}
+{}^{w}\widehat{\mathbf P}
+&amp;={}^{w}\mathbf R_\ell(t)\,{}^{\ell}\mathbf P+{}^{w}\mathbf t_\ell(t)\\
+r_L&amp;={}^{w}\mathbf n_\pi^\top\,{}^{w}\widehat{\mathbf P}+{}^{w}d_\pi
+\end{aligned}$$`
+
+.center[
+&lt;img src="fig/p2pl_fig.png" style="max-width:52%; max-height:190px;"&gt;
+]
+]
+
+---
+# LiDAR-Inertial-Camera Fusion
+#### Inertial Factor
+
+- Spline에서 구한 각속도·가속도를 bias를 뺀 IMU 측정과 비교해 `\(\mathbf r_I\)` 계산
+- `\(\mathbf r_{I_b}\)`는 인접 구간 bias의 차이. Bias를 random walk로 모델링
+
+`$$\mathbf r_I=\begin{bmatrix}
+{}^{I}\boldsymbol\omega(t)-{}^{I}\boldsymbol\omega_m+\mathbf b_g^{\kappa-1}\\
+{}^{I}\mathbf a(t)-{}^{I}\mathbf a_m+\mathbf b_a^{\kappa-1}
+\end{bmatrix},\quad
+\mathbf r_{I_b}=\begin{bmatrix}
+\mathbf b_g^\kappa-\mathbf b_g^{\kappa-1}\\
+\mathbf b_a^\kappa-\mathbf b_a^{\kappa-1}
+\end{bmatrix}$$`
+
+---
+# LiDAR-Inertial-Camera Fusion
+#### Camera Factor (Option 1, Default)
+
+- Voxel로 관리하는 LiDAR map point를 image에 투영하고, KLT optical flow로 현재 image의 관측 pixel과 연결
+- RANSAC으로 outlier 제거. 공개 Coco-LIC의 PnP에서는 Cauchy robust loss도 적용
+- LiDAR map point를 투영한 pixel과 관측 pixel의 차이가 residual
+`$$\begin{aligned}
+{}^{c}\widehat{\mathbf P}
+&amp;={}^{c}\mathbf R_w(t)\,{}^{w}\mathbf P+{}^{c}\mathbf t_w(t),\qquad
+{}^{c}\mathbf T_w(t)=\bigl({}^{w}\mathbf T_c(t)\bigr)^{-1}\\
+\mathbf r_{C_1}&amp;=\pi_c\!\left(\frac{{}^{c}\widehat{\mathbf P}}{\mathbf e_3^\top{}^{c}\widehat{\mathbf P}}\right)
+-\begin{bmatrix}u\\v\end{bmatrix}
+\end{aligned}$$`
+
+---
+# LiDAR-Inertial-Camera Fusion
+#### Camera Factor (Option 2)
+
+- **1. Gaussian map으로 자세 보정** 지도 `\(\mathcal G\)`를 고정하고, 후보 자세에서 렌더링한 `\(\hat{\mathbf C}\)`와 관측 `\(\mathbf C\)`를 비교
+
+`$$\mathcal L_{\mathrm{pose}}=\tfrac12\|\hat{\mathbf C}-\mathbf C\|_1+
+\tfrac12\mathcal L_{\mathrm{D\text{-}SSIM}}(\hat{\mathbf C},\mathbf C)$$`
+
+- Adam 30회로 카메라 자세를 보정해 `\({}^{w}\widetilde{\mathbf T}_c\)`를 구함
+- **2. Factor graph로 전달** spline에서 조회한 자세 `\({}^{w}\mathbf T_c(t)\)`와 보정한 자세의 차이를 6차원 잔차로 넣음
+
+`$$\mathbf r_{C_2}=\operatorname{Log}\!\left({}^{w}\mathbf T_c(t)\bigl({}^{w}\widetilde{\mathbf T}_c\bigr)^{-1}\right)$$`
+
+---
+# LiDAR-Inertial-Camera Fusion
+#### C. Factor Graph Optimization
+
+- `\(\mathcal X^\kappa\)`는 구간의 spline control point와 IMU bias
+
+`$$\begin{aligned}
+\mathcal X^{\kappa *}&amp;=\underset{\mathcal X^\kappa}{\operatorname{arg\,min}}\,E(\mathcal X^\kappa)\\[0.3em]
+E(\mathcal X^\kappa)&amp;=\sum\lVert r_L\rVert_{\boldsymbol\Sigma_L}^{2}+
+\sum\lVert\mathbf r_I\rVert_{\boldsymbol\Sigma_I}^{2}+
+\sum\lVert\mathbf r_{I_b}\rVert_{\boldsymbol\Sigma_{I_b}}^{2}\\
+&amp;\quad+\sum\lVert\mathbf r_{C_x}\rVert_{\boldsymbol\Sigma_C}^{2}+
+\sum\lVert\mathbf r_{\mathrm{prior}}\rVert_{\boldsymbol\Sigma_{\mathrm{prior}}}^{2}
+\end{aligned}$$`
+
+- Camera factor `\(\mathbf r_{C_x}\)`는 Option 1의 pixel reprojection 또는 Option 2의 pose 차이 중 하나를 사용
+- `\(\boldsymbol\Sigma\)`는 각 항의 공분산, `\(\mathbf r_{\mathrm{prior}}\)`는 marginalization으로 남긴 제약
+- Ceres의 Levenberg–Marquardt로 joint optimization
+
+---
+# DATA PREPARATION FOR GAUSSIAN MAPPING
+
+**A. Mapping Data Grouping**
+
+.f-85[
+- 최적화한 trajectory에서 image의 camera pose를 조회하고 각 LiDAR point를 측정 시각의 pose로 world frame에 옮김
+  - Posed image와 변환한 LiDAR point를 묶어 **hybrid frame**으로 정의
+
+- 매 **5번째 hybrid frame을 keyframe**으로 선택
+  - 최근 5개 hybrid frame의 LiDAR point를 병합하고 현재 image에 projection해서 **sparse depth map** 생성
+  - 병합 point cloud에서 `\(N_p\)`개당 하나를 무작위로 남기고 현재 image에서 RGB를 가져옴
+
+- 최종 keyframe은 **posed image, sparse depth map, colorized LiDAR points**로 구성
+]
+
+---
+# DATA PREPARATION FOR GAUSSIAN MAPPING
+
+**B. Instant Depth Completion**
+
+.f-80[
+- RGB image `\(\mathbf C\)`, sparse LiDAR depth `\(\mathbf D_s\)`, valid mask를 **SPNet**에 넣어 dense depth `\(\mathbf D_c\)`를 얻음
+- LiDAR가 관측한 pixel 집합 `\(\mathcal M\)`에서 completion 결과의 **절대오차 평균**을 계산
+
+`$$\delta=\frac{1}{|\mathcal M|}\sum_{q\in\mathcal M}|D_c(q)-D_s(q)|$$`
+
+- 논문은 `\(\delta&lt;0.1\,\mathrm{m}\)`일 때만 completion을 채택하고, 음수 depth와 depth gradient가 큰 pixel을 제외
+- `\(30\times30\)` patch 중 **LiDAR 관측이 없는 patch**마다 유효한 depth가 가장 작은 pixel 하나를 선택. `\(50\,\mathrm{m}\)` 미만만 사용
+- 선택한 pixel을 3D로 back-project하고 RGB를 붙여 world frame에 변환. 기존 colorized LiDAR points와 함께 Gaussian 초기화에 사용
+]
+
+---
+# DATA PREPARATION FOR GAUSSIAN MAPPING
+
+.center[
+&lt;img src="fig/lic2_depth_completion.png" style="max-width:100%; max-height:300px; object-fit:contain;"&gt;
+]
+
+.f-75[
+- **공개 코드**는 관측 pixel의 signed error를 평균낸 뒤 절댓값 검사. 통과하면 완성한 depth에서 평균 bias를 뺌
+- 오차가 `\(+0.2,-0.2\,\mathrm{m}\)`이면 논문의 MAE는 `\(0.2\,\mathrm{m}\)`, 코드의 평균 오차는 `\(0\,\mathrm{m}\)`
+- 공개 FAST-LIVO2 설정은 `\(10\times10\)` patch와 최대 `\(20\,\mathrm{m}\)` 사용
+]
+
+---
+# REAL-TIME PHOTO-REALISTIC MAPPING
+#### A. Gaussian Map Management
+
+.f-75[
+- 첫 keyframe은 LiDAR point와 SPNet으로 보완한 point에 Gaussian을 초기화. Opacity는 `\(0.1\)`, scale은 camera depth `\(d\)`에 비례하는 `\(d/f\)`
+- 이후 keyframe에서는 렌더링한 opacity가 `\(\hat{\mathbf O}&lt;0.99\)`인 영역에 투영되는 point로 map 확장
+- 저장된 keyframe에서 `\(K=100\)`개를 무작위로 뽑아 아래 loss로 Gaussian을 최적화
+
+`$$\begin{aligned}
+\mathcal L &amp;= \mathcal L_c + \xi\,\mathcal L_d,\qquad \lambda=0.2,\quad \xi=0.005\\
+\mathcal L_c &amp;=(1-\lambda)\left\|\hat{\mathbf C}-\mathbf C\right\|_1
++\lambda\mathcal L_{\mathrm{D\text{-}SSIM}}\!\left(\hat{\mathbf C},\mathbf C\right)\\
+\mathcal L_d &amp;=\left\|\left(\frac{\hat{\mathbf D}}{\hat{\mathbf O}}-\mathbf D_s\right)
+\cdot\mathbf M_d\right\|_1,\qquad \mathbf M_d=(\mathbf D_s&gt;0)
+\end{aligned}$$`
+
+- `\(\hat{\mathbf D}\)`를 누적 opacity `\(\hat{\mathbf O}\)`로 나눠 depth를 정규화. 실제 LiDAR depth가 있는 pixel만 depth loss에 사용
+]
+
+---
+# REAL-TIME PHOTO-REALISTIC MAPPING
+#### B. CUDA-Related Acceleration Strategies
+
+.pull-left.f-65.nt-02[
+- **목적**
+  - CUDA rasterizer의 forward/backward 병목 개선
+
+- **1) Fast Tile-Based Culling (Fig. 4a)**
+  - 투영한 2D Gaussian을 큰 원으로 감싸면 contribution이 작은 tile까지 후보에 포함
+  - Gaussian–tile pair에서 최대 weight `\(\alpha_{\max}\)`를 계산. `\(\alpha_{\max}&lt;1/255\)`인 **pair**는 계산에서 제외
+
+- **2) Per-Gaussian Backpropagation (Fig. 4b)**
+  - `\(16\times16\)` tile에 들어온 Gaussian을 32개씩 bucket으로 묶음
+  - 각 Gaussian이 pixel을 순회하며 RGB/depth/opacity gradient를 register에 누적. Bucket을 병렬 처리해 atomic 연산과 대기 시간을 줄임
+  - Sparse Adam, low/high-order SH 분리, efficient SSIM도 사용
+]
+
+.pull-right.nt-05[
+&lt;img src="fig/lic2_fig4.png" style="max-width:100%; max-height:340px;"&gt;
+]
+
+---
+# EXPERIMENT RESULTS
+#### Experiment Setup
+
+.pull-left.f-70.nt-02[
+##### Implementation &amp; Hardware
+
+- **Implementation**: C++ / CUDA
+  - Tracking과 mapping thread를 병렬 실행하고 ROS로 통신
+  - Gaussian mapping은 LibTorch, SPNet inference는 TensorRT 사용
+
+- **Desktop PC**
+  - NVIDIA RTX 4090 (**24 GB VRAM**)
+  - Intel Core i9-13900KF
+  - RAM 64 GB
+
+- **평가 조건**
+  - 동일 sensor setup에는 동일한 hyperparameter 적용
+  - 모든 비교 방법에서 loop closure와 post-processing 미사용
+]
+
+.pull-right.f-60.nt-02[
+##### Datasets
+
+- **Public: localization + in-sequence novel-view rendering**
+  - **R3LIVE**: Livox Avia 10 Hz / IMU 200 Hz / RGB 15 Hz (`\(640\!\times\!512\)`); outdoor 6개 및 degeneration sequence
+  - **FAST-LIVO**: Avia 기반; FAST-LIVO 전체와 FAST-LIVO2의 첫 2개 sequence
+  - **MCD**: Ouster OS1-64 10 Hz / IMU 400 Hz / RGB 30 Hz (`\(640\!\times\!480\)`); `tuhh_day_02--04`의 앞 200 s ($\sim$300 m)
+  - **M2DGR**: Velodyne VLP-32C 10 Hz / IMU 100 Hz / RGB 10 Hz (`\(640\!\times\!480\)`); `room_01--03`
+
+- **Self-collected: in/out-of-sequence rendering + depth 평가**
+  - Mid-360 10 Hz + RealSense D455 30 Hz (`\(640\!\times\!480\)`) + IMU 200 Hz
+  - Avia 10 Hz + Hikvision RGB 15 Hz (`\(640\!\times\!512\)`) + IMU 200 Hz
+  - Ground-truth continuous-time pose와 LiDAR 기반 depth map 제공
+]
+
+---
+# Localization · Degenerate Sequences
+
+.center.nt-02[
+&lt;img src="fig/lic2_exp_table1.png" style="max-width:100%; max-height:450px; object-fit:contain;"&gt;
+]
+
+.f-80[
+- **v2 Table I**은 시작–끝 drift. Visual_Challenge에서 Ours-1은 0.06 m / 0.23°, Ours-2는 0.02 m / 0.11°.
+- **Ours-2-w/o-d**는 mapping의 LiDAR depth supervision을 끈 설정.
+]
+
+---
+# Localization · MCD
+
+.center.nt-02[
+&lt;img src="fig/lic2_exp_table2.png" style="max-width:72%; max-height:412px; object-fit:contain;"&gt;
+]
+
+.f-80[
+- **v2 Table II**는 GT trajectory 기준 APE RMSE (m). 큰 퇴화가 없는 MCD 세 sequence에서는 Ours-1과 Ours-2가 비슷함.
+]
+
+---
+# Localization · Option 2
+
+.center.nt-02[
+&lt;img src="fig/lic2_exp_fig6.png" style="max-width:92%; max-height:420px; object-fit:contain;"&gt;
+]
+
+.f-80[
+- **Fig. 6** 현재 RGB (a)와 IMU 초기 pose (b), Gaussian map 보정 pose (c), factor graph 최종 pose (d)의 렌더링 비교.
+]
+
+---
+# Mapping · Public Dataset
+
+.center.nt-02[
+&lt;img src="fig/lic2_exp_table3.png" style="max-width:83%; max-height:420px; object-fit:contain;"&gt;
+]
+
+.f-80[
+- **v2 Table III** in-sequence RGB rendering. Ours는 Option 1. 모든 방법에 같은 학습 keyframe과 저자가 추정한 pose를 입력하고, 학습에 쓰지 않은 시점에서 비교.
+]
+
+---
+# Mapping · Novel-view RGB
+
+.center.nt-02[
+&lt;img src="fig/lic2_exp_fig7_top.png" style="max-width:90%; max-height:460px; object-fit:contain;"&gt;
+]
+
+.f-80[
+- **Fig. 7 위쪽** 빨간 화살표는 LiDAR 미관측 영역, 초록 박스는 floaters, 노란 박스는 비교할 세부 구조.
+]
+
+---
+# Mapping · Novel-view RGB
+
+.center.nt-02[
+&lt;img src="fig/lic2_exp_fig7_bottom.png" style="max-width:90%; max-height:455px; object-fit:contain;"&gt;
+]
+
+.center.f-70[
+**왼쪽부터** GT RGB · MonoGS · Co-SLAM · MM3DGS-SLAM · Gaussian-LIC · Ours-1
+]
+
+---
+# Mapping · Novel-view Depth
+
+.center.nt-02[
+&lt;img src="fig/lic2_exp_fig8_top.png" style="max-width:88%; max-height:460px; object-fit:contain; object-view-box:inset(0 0 257px 0);"&gt;
+]
+
+.f-80[
+- **Fig. 8 위쪽** 두 번째 열은 해당 시점의 sparse LiDAR depth. 나머지 결과 열은 모델별 렌더링 depth.
+]
+
+---
+# Mapping · Novel-view Depth
+
+.center.nt-02[
+&lt;img src="fig/lic2_exp_fig8_bottom.png" style="max-width:88%; max-height:460px; object-fit:contain; object-view-box:inset(179px 0 0 0);"&gt;
+]
+
+.center.f-70[
+**왼쪽부터** GT RGB · LiDAR Depth · Co-SLAM · MM3DGS-SLAM · Gaussian-LIC · Ours-1
+]
+
+---
+# Mapping · Self-collected Dataset
+
+.center.nt-02[
+&lt;img src="fig/lic2_exp_table4.png" style="max-width:86%; max-height:429px; object-fit:contain;"&gt;
+]
+
+.f-80[
+- **v2 Table IV** 모든 방법에 공통 GT pose를 사용. In-sequence와 out-of-sequence에서 RGB와 Depth-L1 (m)을 평가.
+]
+
+---
+# Mapping · Out-of-Sequence
+
+.center.f-70[
+**왼쪽부터** GT · MM3DGS-SLAM · Gaussian-LIC · Ours-1
+]
+
+.pull-left[
+&lt;div style="width:290px; max-width:100%; margin:0 auto;"&gt;
+&lt;img src="fig/lic2_exp_fig9_top.png" style="display:block; width:100%; height:auto;" alt="Fig. 9의 앞부분 RGB와 depth 결과"&gt;
+&lt;img src="fig/lic2_exp_fig9_bottom.png" style="display:block; width:99.844%; height:auto; margin-left:0.156%; object-view-box:inset(38px 6px 1594px 0);" alt="잘린 여섯 번째 depth 행의 아래쪽"&gt;
+&lt;/div&gt;
+]
+.pull-right[
+&lt;img src="fig/lic2_exp_fig9_bottom.png" style="max-width:88%; max-height:366px; object-fit:contain; object-view-box:inset(131px 0 0 0);"&gt;
+]
+
+.f-80[
+- **Fig. 9** 초록은 학습 경로, 빨강은 평가 경로, 노란 별은 렌더링한 시점.
+]
+
+---
+# Mapping · Surface Reconstruction
+#### arXiv v3 Table 6 · 자체 수집 데이터
+
+- GT point cloud와 렌더링 depth로 만든 mesh를 비교. F-score의 거리 기준은 `\(0.2\,\mathrm m\)`
+
+| LiDAR | 방법 | Chamfer-L1 (m) ↓ | F-score (%) ↑ |
+| :--- | :--- | ---: | ---: |
+| Mid-360 | Gaussian-LIC | 0.326 | 51.49 |
+| Mid-360 | Gaussian-LIC2 | **0.186** | **70.77** |
+| Avia | Gaussian-LIC | 0.295 | 59.21 |
+| Avia | Gaussian-LIC2 | **0.147** | **75.68** |
+
+- 두 LiDAR 모두 LIC1 대비 mesh의 Chamfer-L1이 낮아지고 F-score가 높아짐
+
+
+---
+# Offline Mapping · LetsGo
+
+.center.nt-02[
+&lt;img src="fig/lic2_exp_table5.png" style="max-width:86%; max-height:450px; object-fit:contain;"&gt;
+]
+
+.f-80[
+- **v2 Table V** Lecture_Hall에서 같은 pose와 입력 depth로 비교. 데이터 수집 105초에 LetsGo는 347초, Ours-W-Refine은 24초를 추가 사용.
+]
+
+---
+# Offline Mapping · MVSplat
+
+.center.nt-02[
+&lt;img src="fig/lic2_exp_fig10.png" style="max-width:88%; max-height:450px; object-fit:contain;"&gt;
+]
+
+.f-80[
+- **Fig. 10** MVSplat은 서로 다른 시점의 두 장으로 Gaussian map을 예측. 선택한 두 sequence에서 정성 비교.
+]
+
+---
+# Runtime · Ours-1
+
+.center.nt-05[
+&lt;img src="fig/lic2_exp_table6.png" style="max-width:94%; max-height:440px; object-fit:contain;"&gt;
+]
+
+.f-80[
+- **v2 Table VI**는 v3의 Table 8. Ours-1에서 총 mapping 시간 `\(\mathrm{Total}\)`과 rosbag 길이 `\(\mathrm{Dur.}\)`를 비교.
+]
+
+---
+# Conclusion
+
+.f-85[
+- **초기화** SPNet으로 LiDAR blind area에 point를 추가. Fig. 3은 이 보완의 전후를 보여주는 정성 비교
+- **Mapping** 실제 sparse LiDAR depth로 geometry를 보정. CUDA로 RGB·depth·opacity rasterization을 가속
+- **Tracking** Gaussian map으로 자세를 보정하는 Option 2는 Visual_Challenge에서 drift를 줄였고, 일반 MCD 구간에서는 Option 1과 비슷했음
+- **공개 실행 경로** Coco-LIC와 Gaussian mapper를 따로 실행. 최적화된 Coco-LIC 공개는 README 체크리스트에 남아 있음
+- **한계** map 크기에 제약이 없어 메모리가 늘 수 있음. 장거리 drift를 줄이기 위한 loop closure는 후속 과제
+]
+    </textarea>
+<style data-target="print-only">@media screen {.remark-slide-container{display:block;}.remark-slide-scaler{box-shadow:none;}}</style>
+<script src="https://remarkjs.com/downloads/remark-latest.min.js"></script>
+<script>var slideshow = remark.create({
+  "highlightStyle": "github",
+  "highlightLines": true,
+  "countIncrementalSlides": false,
+  "ratio": "16:9"
+});
+if (window.HTMLWidgets) slideshow.on('afterShowSlide', function (slide) {
+  window.dispatchEvent(new Event('resize'));
+});
+(function(d) {
+  var s = d.createElement("style"), r = d.querySelector(".remark-slide-scaler");
+  if (!r) return;
+  s.type = "text/css"; s.innerHTML = "@page {size: " + r.style.width + " " + r.style.height +"; }";
+  d.head.appendChild(s);
+})(document);
+
+(function(d) {
+  var el = d.getElementsByClassName("remark-slides-area");
+  if (!el) return;
+  var slide, slides = slideshow.getSlides(), els = el[0].children;
+  for (var i = 1; i < slides.length; i++) {
+    slide = slides[i];
+    if (slide.properties.continued === "true" || slide.properties.count === "false") {
+      els[i - 1].className += ' has-continuation';
+    }
+  }
+  var s = d.createElement("style");
+  s.type = "text/css"; s.innerHTML = "@media print { .has-continuation { display: none; } }";
+  d.head.appendChild(s);
+})(document);
+// delete the temporary CSS (for displaying all slides initially) when the user
+// starts to view slides
+(function() {
+  var deleted = false;
+  slideshow.on('beforeShowSlide', function(slide) {
+    if (deleted) return;
+    var sheets = document.styleSheets, node;
+    for (var i = 0; i < sheets.length; i++) {
+      node = sheets[i].ownerNode;
+      if (node.dataset["target"] !== "print-only") continue;
+      node.parentNode.removeChild(node);
+    }
+    deleted = true;
+  });
+})();
+// add `data-at-shortcutkeys` attribute to <body> to resolve conflicts with JAWS
+// screen reader (see PR #262)
+(function(d) {
+  let res = {};
+  d.querySelectorAll('.remark-help-content table tr').forEach(tr => {
+    const t = tr.querySelector('td:nth-child(2)').innerText;
+    tr.querySelectorAll('td:first-child .key').forEach(key => {
+      const k = key.innerText;
+      if (/^[a-z]$/.test(k)) res[k] = t;  // must be a single letter (key)
+    });
+  });
+  d.body.setAttribute('data-at-shortcutkeys', JSON.stringify(res));
+})(document);
+(function() {
+  "use strict"
+  // Replace <script> tags in slides area to make them executable
+  var scripts = document.querySelectorAll(
+    '.remark-slides-area .remark-slide-container script'
+  );
+  if (!scripts.length) return;
+  for (var i = 0; i < scripts.length; i++) {
+    var s = document.createElement('script');
+    var code = document.createTextNode(scripts[i].textContent);
+    s.appendChild(code);
+    var scriptAttrs = scripts[i].attributes;
+    for (var j = 0; j < scriptAttrs.length; j++) {
+      s.setAttribute(scriptAttrs[j].name, scriptAttrs[j].value);
+    }
+    scripts[i].parentElement.replaceChild(s, scripts[i]);
+  }
+})();
+(function() {
+  var links = document.getElementsByTagName('a');
+  for (var i = 0; i < links.length; i++) {
+    if (/^(https?:)?\/\//.test(links[i].getAttribute('href'))) {
+      links[i].target = '_blank';
+    }
+  }
+})();
+// adds .remark-code-has-line-highlighted class to <pre> parent elements
+// of code chunks containing highlighted lines with class .remark-code-line-highlighted
+(function(d) {
+  const hlines = d.querySelectorAll('.remark-code-line-highlighted');
+  const preParents = [];
+  const findPreParent = function(line, p = 0) {
+    if (p > 1) return null; // traverse up no further than grandparent
+    const el = line.parentElement;
+    return el.tagName === "PRE" ? el : findPreParent(el, ++p);
+  };
+
+  for (let line of hlines) {
+    let pre = findPreParent(line);
+    if (pre && !preParents.includes(pre)) preParents.push(pre);
+  }
+  preParents.forEach(p => p.classList.add("remark-code-has-line-highlighted"));
+})(document);</script>
+<script>
+(function () {
+  function appendBottomLogoText() {
+    document
+      .querySelectorAll(
+        '.remark-slide-content:not(.title-slide):not(.inverse):not(.hide-logo)'
+      )
+      .forEach(function (el) {
+        if (el.querySelector('.logo')) {
+          return;
+        }
+
+        el.insertAdjacentHTML(
+          'beforeend',
+          '<div class="logo"> </div>'
+        );
+      });
+  }
+
+  document.addEventListener('DOMContentLoaded', appendBottomLogoText);
+  window.addEventListener('load', appendBottomLogoText);
+  setTimeout(appendBottomLogoText, 300);
+})();
+</script>
+
+<script>
+slideshow._releaseMath = function(el) {
+  var i, text, code, codes = el.getElementsByTagName('code');
+  for (i = 0; i < codes.length;) {
+    code = codes[i];
+    if (code.parentNode.tagName !== 'PRE' && code.childElementCount === 0) {
+      text = code.textContent;
+      if (/^\\\((.|\s)+\\\)$/.test(text) || /^\\\[(.|\s)+\\\]$/.test(text) ||
+          /^\$\$(.|\s)+\$\$$/.test(text) ||
+          /^\\begin\{([^}]+)\}(.|\s)+\\end\{[^}]+\}$/.test(text)) {
+        code.outerHTML = code.innerHTML;  // remove <code></code>
+        continue;
+      }
+    }
+    i++;
+  }
+};
+slideshow._releaseMath(document);
+</script>
+<!-- dynamically load mathjax for compatibility with self-contained -->
+<script>
+(function () {
+  var script = document.createElement('script');
+  script.type = 'text/javascript';
+  script.src  = 'https://mathjax.rstudio.com/latest/MathJax.js?config=TeX-MML-AM_CHTML';
+  if (location.protocol !== 'file:' && /^https?:/.test(script.src))
+    script.src  = script.src.replace(/^https?:/, '');
+  document.getElementsByTagName('head')[0].appendChild(script);
+})();
+</script>
+  </body>
+</html>

@@ -38,3 +38,4 @@ This is a project file of presentations started from 2025.01.13
 | Kalman Filters: From Linear to Nonlinear Systems | [슬라이드 보기](https://msk-kwu.github.io/Presentations/My_research/Road-to-R3LIVE/Road-to-R3LIVE.html) |
 | Extended Kalman Filter | [슬라이드 보기](https://msk-kwu.github.io/Presentations/My_research/Extended%20Kalman%20Filter/ekf.html) |
 | Error State Kalman Filter (ESKF / IESKF) | [슬라이드 보기](https://msk-kwu.github.io/Presentations/My_research/Error%20State%20Kalman%20Filter/eskf.html) |
+| Research Proposal (Front-end) — Residual이 SLAM의 성능에 미치는 영향에 대한 연구 | [슬라이드 보기](https://msk-kwu.github.io/Presentations/My_research/Research_Proposal_Frontend.html) |

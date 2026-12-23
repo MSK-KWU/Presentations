@@ -1,0 +1,14 @@
+<!-- xaringan wraps formulas in code tags before remark renders the slides.
+     Release only the protected math and use the project's offline MathJax. -->
+<script>
+  document.querySelectorAll(".remark-slide-content code, .remark-notes code").forEach(function(el) {
+    if (el.parentNode.tagName !== "PRE" && /^(\\\(|\\\[|\$\$)/.test(el.textContent)) {
+      el.replaceWith(document.createTextNode(el.textContent));
+    }
+  });
+  window.MathJax = {
+    svg: { fontCache: "local" },
+    options: { enableMenu: false }
+  };
+</script>
+<script src="swan/mathjax-3.2.2/es5/tex-svg.js"></script>

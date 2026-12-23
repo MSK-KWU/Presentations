@@ -1,0 +1,300 @@
+---
+# Repository root에서 실행
+# xaringan::inf_mr("My_research/Research_Proposal_Frontend.Rmd")
+# rmarkdown::render("My_research/Research_Proposal_Frontend.Rmd")
+title: "Research Proposal"
+subtitle: "Residual이 SLAM의 성능에 미치는 영향에 대한 연구"
+author: "Minsu Kim"
+lang: ko
+output:
+  xaringan::moon_reader:
+    seal: false
+    self_contained: true
+    chakra: proposal_frontend/remark-0.14.1.min.js
+    mathjax: null
+    css:
+      - default
+      - swan/swan.css
+      - swan/tachyons_ext.css
+      - proposal_frontend/slides.css
+    includes:
+      in_header: proposal_frontend/notices.html
+      after_body: proposal_frontend/math.html
+    nature:
+      highlightStyle: github
+      highlightLines: true
+      countIncrementalSlides: false
+      ratio: '16:9'
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+```
+
+class: center, middle, inverse, title-slide
+
+# `r rmarkdown::metadata$title`
+
+## `r rmarkdown::metadata$subtitle`
+
+### `r rmarkdown::metadata$author`
+
+???
+
+오늘은 SLAM에서 residual을 줄이는 과정이 실제 pose와 Map의 정확도에 어떤 영향을 미치는지, Front-end의 Odometry 추정을 중심으로 말씀드리겠습니다.
+
+---
+
+name: intro
+class: intro
+
+# Introduction
+
+SLAM은 Front-end와 Back-end로 구분할 수 있다.
+
+- **Front-end**에서는 현재 관측과 Map을 이용해 Odometry를 추정한다.
+- **Back-end**에서는 누적된 관측과 제약을 이용해 trajectory를 보정한다.
+
+두 단계 모두 residual을 줄여 pose와 Geometry의 정확도를 높이는 것이 목표다.
+
+### Key Question
+
+.question[Residual이 **pose의 정확도**와 **Map의 정확도**를 보장할 수 있는가?]
+
+???
+
+Front-end에서 추정한 pose로 Map을 만들고, 그 Map을 다음 pose를 추정하는 기준으로 다시 사용합니다. 이때 residual이 작다는 사실을 어디까지 신뢰할 수 있는지가 출발점입니다.
+
+먼저 Front-end에서 pose를 한 번 더 update하는 상황을 보겠습니다.
+
+---
+
+name: odometry
+class: registration
+
+# Front-end의 Odometry 추정
+
+Odometry 추정 시 registration 방법에 따라 서로 다른 objective function을 최소화한다.
+
+| Registration | Correspondence | 최소화하는 error |
+|:--|:--|:--|
+| PnP refinement | 3D–2D | Reprojection error |
+| ICP 계열 | 3D–3D | Geometric error |
+
+.question[**Residual이 감소**하면 이전보다 더 **정확한 pose**를 얻었다고 할 수 있는가?]
+
+Geometric degeneracy, incorrect correspondence, sampling uncertainty 등으로 residual이 감소해도 실제 pose error가 증가할 수 있다.
+
+???
+
+PnP refinement에서는 3D point를 image에 projection한 위치와 관측한 2D point의 차이를 줄입니다. ICP 계열에서는 대응하는 3D point나 surface 사이의 geometric error를 줄입니다.
+
+여기서 residual 감소는 각 방법의 objective가 감소했다는 의미로 사용합니다. 실제 pose error는 같은 시각의 Ground Truth와 비교해야 알 수 있습니다. correspondence가 잘못된 경우를 예로 들겠습니다.
+
+---
+
+name: update
+class: example
+
+# Residual 감소와 pose error
+
+**1D 예시**로 한 방향의 실제 이동량을 **5 cm**라고 가정한다.<br>
+Incorrect correspondence로 인해 추정 이동량이 **8 cm**일 때 residual이 0이 된다.
+
+| | 추정한 이동량 $x$ | Residual 크기 $\lvert x-8\rvert$ | 실제 pose error $\lvert x-5\rvert$ |
+|:--|--:|--:|--:|
+| 현재 pose | 6 cm | 2 cm | 1 cm |
+| 추가 update 이후 | 8 cm | **0 cm** | .risk[**3 cm**] |
+
+.question[Ground Truth 없이도 현재 pose를 유지할지,<br>추가 update를 받아들일지 **실시간으로 판단**할 수 있는가?]
+
+한 가지 방법은 Depth로 추정한 pose update를 RGB 관측도 지지하는지 확인하는 것이다.
+
+???
+
+이 수치는 원리를 설명하기 위한 1D 가정입니다. 시작 pose를 고정하고 translation만 비교합니다. 추정 이동량을 x라고 하면 residual 크기는 |x − 8|이고, 실제 pose error는 |x − 5|입니다. 단위는 cm입니다.
+
+실제로 tracking할 때는 5 cm라는 Ground Truth를 알 수 없습니다. 그러면 RGB 관측을 추가하면 어떨까요?
+
+---
+
+name: wall
+class: scene
+
+# Geometric residual과 photometric residual
+
+.scene-pair[
+.photo[
+![여러 장의 포스터를 부착한 평면을 촬영한 RGB frame](proposal_frontend/tum-texture.png)
+
+.caption[[TUM RGB-D, fr3/nostructure_texture_far](https://webshare.cvg.cit.tum.de/g/rgbd/dataset/#freiburg3_nostructure_texture_far)]
+]
+.description[
+Scene에 따라 신뢰할 수 있는 **motion 방향**이 달라져 여러 geometric term을 결합하거나 RGB와 Depth를 함께 사용한다.
+
+- 평평한 벽에서 .geo[point-to-plane residual]만으로는 벽과 평행한 motion을 추정하기 어렵다.
+- 구별되는 texture가 있다면 .rgb[photometric residual]로 해당 방향의 motion을 보완할 수 있다.
+]
+]
+
+.question[두 residual이 **모두 감소**하면 해당 pose update를 신뢰할 수 있는가?]
+
+???
+
+벽과 평행하게 움직이면 point-to-plane distance는 거의 변하지 않습니다. 반면 포스터에서 같은 글자나 그림의 위치가 바뀌면 RGB 관측은 그 방향의 motion에 대한 정보를 줄 수 있습니다. 이때 해당 방향으로 intensity가 달라져야 합니다.
+
+이처럼 여러 geometric term을 결합하거나 RGB와 Depth를 함께 사용합니다. 그런데 두 residual이 같은 Map을 참조하면 어떻게 될까요?
+
+사진 출처는 Sturm et al., IROS 2012, [TUM RGB-D Benchmark](https://webshare.cvg.cit.tum.de/g/rgbd/dataset/#freiburg3_nostructure_texture_far)의 [공식 RGB 예시](https://webshare.cvg.cit.tum.de/g/rgbd/dataset/freiburg3/rgbd_dataset_freiburg3_nostructure_texture_far-rgb.png)입니다. [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
+---
+
+name: desk
+class: scene
+
+# Common Map Error
+
+.scene-pair[
+.photo[
+![모서리가 보이는 책상과 그 위에 놓인 책 표지의 texture](proposal_frontend/tum-fr1-desk.png)
+
+.caption[[TUM RGB-D, fr1/desk](https://webshare.cvg.cit.tum.de/g/rgbd/dataset/#freiburg1_desk)]
+]
+.description[
+두 residual이 **동일한 Map**을 참조한다면 서로 독립적인 근거로 볼 수 있는가?
+
+- 과거 keyframe의 pose error로 .geo[책상 모서리]와 .rgb[책 표지의 texture]가 Map에서 함께 잘못된 위치에 생성됐다고 가정한다.
+- Geometry와 RGB가 **동일한 잘못된 pose update**를 지지할 수 있다.
+]
+]
+
+.question[부정확한 Map을 기준으로 두 residual이 **모두 0**이 되면 실제 pose도 정확한가?]
+
+???
+
+다른 부분에 맞춰 Map의 좌표계를 고정한 상태에서 책상 주변만 잘못 배치됐다고 가정하겠습니다. 지금 보이는 범위가 이 부분에 한정되면, 실제 카메라 위치에서 벗어나야 책상 모서리와 책 표지가 동시에 맞을 수 있습니다.
+
+사진은 장면을 설명하기 위한 예시입니다. 이 frame에서 실제로 Map Error가 발생했다고 주장하는 것은 아닙니다.
+
+사진 출처는 Sturm et al., IROS 2012, [TUM RGB-D Benchmark, fr1/desk](https://webshare.cvg.cit.tum.de/g/rgbd/dataset/#freiburg1_desk), RGB timestamp 1305031463.295737입니다. [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
+---
+
+name: confidence
+class: confidence
+
+# Motion 방향별 confidence
+
+Geometric term과 photometric term을 **독립**으로 가정하면 두 term의 information을 더해 pose update의 covariance를 근사한다.
+
+$$H_{\mathrm{total}} = H_{\mathrm{geo}} + H_{\mathrm{photo}}, \qquad \widehat{\Sigma}_{\delta\xi} \approx H_{\mathrm{total}}^{-1}$$
+
+- $H_{\mathrm{geo}}$, $H_{\mathrm{photo}}$는 pose update $\delta\xi$에 대한 각 term의 Gauss–Newton Hessian이다.
+- 특정 motion 방향의 추정 분산이 작을수록 그 방향의 confidence가 높다.
+
+.question[두 term이 **Common Map Error**를 공유하면 같은 정보를 중복해서 반영해 해당 방향의 **confidence를 과대평가**할 수 있다.]
+
+???
+
+여기서는 두 term만 고려하며 각 residual에 적절한 noise weighting을 적용하고, linearization한 H_total이 full rank라고 가정합니다. 표시한 식은 이 조건에서의 Gauss–Newton 근사입니다.
+
+두 cost를 단순히 더하면 독립 여부와 무관하게 Hessian은 더해집니다. 문제는 두 term 사이에 correlation이 있을 때 그 합을 실제 information으로 해석해도 되는가입니다. 예를 들어 동일한 관측을 두 번 복사해서 쓰면 계산상 information이 두 배가 되지만 독립적인 정보가 늘지는 않습니다.
+
+그렇다면 기존 연구는 이런 correlation을 어디까지 다뤘을까요?
+
+---
+
+name: cr-gs
+class: paper
+
+# CR-GS SLAM
+
+.reference[[Borghi, Soares and Semini (2026). Cluster-Robust Information Fusion for RGB-D Gaussian Splatting SLAM in Degenerate Scenes.](https://arxiv.org/abs/2612.06255v1)]
+
+.system[
+![CR-GS SLAM의 G-ICP, Colour, Prior와 Cluster-Robust Information 및 Joint Gauss-Newton 구조](proposal_frontend/cr-gs-system-overview.png)
+]
+
+.caption[[CR-GS SLAM, Fig. 2](https://arxiv.org/html/2612.06255v1#S3.F2)]
+
+두 term의 information을 보정한 뒤 motion prior와 함께 pose를 추정한다.
+
+???
+
+왼쪽 RGB-D frame에서 G-ICP와 photometric registration에 필요한 관측을 얻습니다. 두 term과 motion prior가 그림 아래의 Joint Gauss-Newton으로 들어갑니다.
+
+여기서 주목할 부분은 가운데의 Cluster-Robust Information입니다. 같은 image 영역에서 나온 residual들이 서로 영향을 받으면 특정 motion 방향의 information이 과대평가될 수 있습니다.
+
+그림 출처는 Gaia Borghi, João Carlos Virgolino Soares, Claudio Semini, [CR-GS SLAM, Fig. 2](https://arxiv.org/html/2612.06255v1#S3.F2), arXiv:2612.06255v1입니다.
+
+---
+
+name: limitations
+class: limitations
+
+# CR-GS SLAM의 한계
+
+### 각 term 내부의 residual correlation
+
+Image tile 단위로 residual correlation을 추정하고, motion 방향별로 각 term의 information을 보정한다.
+
+### Cross-source consistency
+
+- G-ICP 결과는 motion prior와 비교한다.
+- Photometric term은 motion prior와 보정된 geometry를 결합한 결과와 비교한다.
+
+.question[Geometric term과 photometric term이 **Map Error**를 공유할 때<br>발생하는 **두 term 사이의 correlation**은 모델링하지 않는다.]
+
+.reference[[CR-GS SLAM §3.4](https://arxiv.org/html/2612.06255v1#S3.SS4)　[§11 Limitations and Future Work](https://arxiv.org/html/2612.06255v1#S11)]
+
+???
+
+CR-GS SLAM은 각 term 내부의 correlation을 보정하고, 서로 다른 source의 결과가 일치하는지 확인합니다. 이 두 과정은 구분해서 볼 필요가 있습니다.
+
+앞서 든 책상 예시에서는 두 term이 같은 방향으로 틀릴 수 있습니다. Motion prior와의 비교로 이런 문제를 일부 발견할 수 있지만, 두 term이 공유하는 Map Error에서 생기는 correlation은 직접 모델링하지 않습니다. 논문의 §11에서도 이 한계를 명시합니다.
+
+---
+
+name: topics
+class: topics
+
+# Research Topics
+
+### Common Map residual 모델링
+
+- Common Map Error가 geometric residual과 photometric residual에 미치는 영향을 각각 분석한다.
+- 두 residual 간의 **cross-covariance**를 **motion 방향별**로 모델링하고, 독립 가정이 각 방향의 confidence에 미치는 영향을 확인한다.
+
+### Adaptive Residual Fusion
+
+- 각 motion 방향에서 두 term의 **reliability와 correlation**을 함께 고려한다.
+- 각 방향에서 어떤 **term**을 사용하고 얼마의 **weight**를 줄지 결정한다.
+
+???
+
+첫 번째는 같은 Map Error가 두 residual에 미치는 영향을 방향별로 모델링하는 것입니다. Map을 공유한다는 사실만으로 모든 방향의 correlation이 크다고 가정하지 않습니다. 또한 cross-covariance를 반영하더라도 두 term에 공통으로 남은 bias가 자동으로 사라지지는 않습니다.
+
+두 번째는 이 모델을 실제 fusion에 반영하는 것입니다. 벽과 평행한 motion을 RGB가 보완하는 경우와, 책상 예시처럼 두 term이 동일한 오차를 공유하는 경우에 서로 다른 판단이 필요합니다.
+
+방향별 cross-covariance의 구체적인 추정 방식과 계산 비용은 앞으로 검증할 연구 내용입니다.
+
+---
+
+name: questions
+class: closing
+
+# Research Questions
+
+### Front-end
+
+Geometric term과 Photometric term이 서로 일치하더라도, 두 term이 공유하는 **Map Error**로 인해 동시에 잘못된 pose를 지지할 가능성을 어떻게 **모델링하고 보정**할 것인가?
+
+### Side effect
+
+정확한 **Odometry**를 얻는 동시에 정확한 **Geometry**, 즉 정확한 Map을 얻기 위해 이 **Common Map Error 모델**을 어떻게 사용할 수 있는가?
+
+???
+
+핵심 질문은 두 관측이 같은 pose update를 지지할 때 그 일치를 얼마나 신뢰할 수 있느냐입니다.
+
+나아가 이 모델을 활용해 부정확한 pose의 영향이 Map에 남고, 그 Map이 다음 Odometry 추정에 다시 영향을 주는 문제까지 줄일 수 있을지 살펴보겠습니다.

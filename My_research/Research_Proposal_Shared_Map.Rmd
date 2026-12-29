@@ -1,0 +1,98 @@
+---
+# xaringan::inf_mr("My_research/Research_Proposal_Shared_Map.Rmd")
+# rmarkdown::render("My_research/Research_Proposal_Shared_Map.Rmd")
+title: "Research Proposal"
+subtitle: "2027"
+author: Minsu Kim
+date: 2027.01.
+
+output:
+  xaringan::moon_reader:
+    lib_dir: libs
+    css:
+      - default
+      - default-fonts
+      - swan/swan.css
+      - swan/tachyons_ext.css
+      - logo-bottom-right.css
+    includes:
+      after_body: logo-bottom-right.html
+    nature:
+      highlightStyle: github
+      highlightLines: true
+      countIncrementalSlides: false
+      ratio: '16:9'
+  pdf_document:
+    latex_engine: xelatex
+
+---
+# Research Overview
+
+- SLAM은 incremental하게 들어오는 sensor input을 사용하여,
+  pose를 추정하고, pose를 기준으로 map을 생성
+    - 이 때, map과 scan을 matching 하여, residual을 줄여나감으로써 정확도 향상
+    - Single objective로 하나의 residual만 사용하다가, 여러가지 residual을 동시에 사용
+        - Geometric + photometric
+- 그러나 동일한 Map을 공유하는 residual은 동시에 잘못된
+  pose update로 이어질 수 있음
+
+#### Fundamental Problem
+- Residual 감소가 Pose, Map accuracy 향상을 보장하는가?
+  - Geometric degeneracy, incorrect correspondence 등으로 보장할 수 없다
+
+
+
+---
+
+# Related Work
+
+- **Geometric residual과 Photometric residual을 왜 함께 사용하는가?**
+  - [Colored ICP](https://openaccess.thecvf.com/content_ICCV_2017/papers/Park_Colored_Point_Cloud_ICCV_2017_paper.pdf#page=4)는 평면에서 point-to-plane ICP가 놓치는 접선 방향의 motion을 color로 보완
+  - [ElasticFusion](https://roboticsproceedings.org/rss11/p01.pdf#page=3)은 Surfel Map에서 ICP와 RGB residual을 결합해 pose 추정
+  - [SplaTAM](https://arxiv.org/html/2312.02126v2#S3.E8)은 Gaussian Map에서 렌더링한 Depth와 RGB를 관측값과 비교해 pose 추정
+
+- **두 residual이 같은 Map을 참조할 때, Map Error는 어떻게 반영되는가?**
+  - [SA-LIVO, Fig. 2](https://arxiv.org/html/2606.25699v3#S5.F2)에서 평면을 다시 fitting하면 pose drift의 일부가 residual에 드러나지 않음
+  - [CR-GS SLAM, §11](https://arxiv.org/html/2612.06255v1#S11.p2)은 Geometry와 RGB가 공유하는 Map Error를 모델링하지 않음
+  - [F-LIVO, §III-F](https://arxiv.org/html/2610.23595v1#S3.SS6.p2)도 같은 Map에서 생기는 LiDAR–Visual 간 correlation을 모델링하지 않음
+
+#### Common Map Error로 인해 두 residual이 모두 감소해도 pose error는 커질 수 있음
+
+???
+
+**Geometric + Photometric residual을 결합한 연구**
+
+- Kerl, Sturm & Cremers. [Dense Visual SLAM for RGB-D Cameras](https://cvai.cit.tum.de/_media/spezial/bib/kerl13iros.pdf#page=3). IROS 2013, §III-C–F, Eqs. (11)–(13). DVO-SLAM은 한 pixel의 intensity와 depth residual을 2차원 벡터로 구성하고 joint Student-t distribution으로 모델링한다.
+- Whelan et al. [ElasticFusion: Dense SLAM Without A Pose Graph](https://roboticsproceedings.org/rss11/p01.pdf#page=3). RSS 2015, §III-A–C, Eqs. (2)–(4). 같은 active Surfel Map에서 예측한 Geometry와 RGB를 사용한다. Tracking objective는 ICP cost와 RGB cost의 가중합이다.
+- Babu et al. [σ-DVO: Sensor Noise Model Meets Dense Visual Odometry](https://www.benzun.xyz/assets/ismar_16.pdf#page=4). ISMAR 2016, §4.2, Eqs. (13)–(14). 한 3D point의 uncertainty가 intensity와 depth에 함께 전파되는 과정을 다룬다. 같은 keyframe에서 생성된 여러 Map element가 pose error를 공유하는 경우와 범위가 다르다.
+- Park, Zhou & Koltun. [Colored Point Cloud Registration Revisited](https://openaccess.thecvf.com/content_ICCV_2017/papers/Park_Colored_Point_Cloud_ICCV_2017_paper.pdf#page=4). ICCV 2017, §4.2, Eqs. (12)–(15). 평면을 따라 움직이면 point-to-plane distance가 변하지 않는다. 그 방향으로 색이 변하면 Photometric term이 motion을 제약할 수 있다.
+- Keetha et al. [SplaTAM: Splat, Track & Map 3D Gaussians for Dense RGB-D SLAM](https://arxiv.org/html/2312.02126v2#S3.E8). CVPR 2024, Camera Tracking, Eq. (8). Gaussian Map을 고정하고 silhouette가 0.99를 넘는 pixel에서 Depth L1과 RGB L1을 1 대 0.5로 결합한다.
+
+**Shared Map을 사용하는 구조와 기존 연구가 밝힌 한계**
+
+- Zheng et al. [FAST-LIVO2: Fast, Direct LiDAR–Inertial–Visual Odometry](https://doi.org/10.1109/TRO.2024.3502198). IEEE T-RO 41, 2025. [§V-A–C](https://arxiv.org/html/2408.14035v2#S5)에서 하나의 voxel map에 LiDAR point와 image patch를 연결한다. [§IV-D, Eq. (5)](https://arxiv.org/html/2408.14035v2#S4.SS4)는 state가 주어지면 두 measurement가 독립이라고 가정하고 LiDAR와 Visual update를 순차 수행한다. Map uncertainty를 고려한 두 residual의 독립성은 별도로 검토해야 한다.
+- Cao et al. [SA-LIVO: Efficient LiDAR-Inertial-Visual Odometry with Subspace-Aware Information Fusion](https://arxiv.org/html/2606.25699v3#S5.F2). arXiv:2606.25699v3, 2026, Fig. 2. HILTI의 연속 40개 scan 중 후반부에 8 cm drift를 주입했다. 평면을 다시 fitting하면 평면도 함께 이동해 drift의 일부가 Geometric residual에 드러나지 않았다. 이 실험은 Geometry만 다룬다.
+- Borghi, Soares & Semini. [Cluster-Robust Information Fusion for RGB-D Gaussian Splatting SLAM in Degenerate Scenes](https://arxiv.org/html/2612.06255v1#S11.p2). arXiv:2612.06255v1, 2026, §11 두 번째 문단. CR-GS SLAM은 Geometric term과 Photometric term 각각에서 tile 내부의 correlation을 보정한다. 두 term이 같은 Map Error를 공유할 때 생기는 correlation은 명시적으로 모델링하지 않았다고 밝힌다.
+- Dai et al. [F-LIVO: A Feature-Level Geometric Measurement Framework for LiDAR-Inertial-Visual Odometry](https://arxiv.org/html/2610.23595v1#S3.SS6.p2). arXiv:2610.23595v1, 2026, §III-F, Eq. (43) 직후. 같은 local geometry를 참조하는 LiDAR point-to-plane과 Visual reprojection residual 사이의 cross-covariance를 명시적으로 모델링하지 않는다. Visual term은 feature reprojection이다.
+
+**검증할 가설**
+
+이전 keyframe의 pose error가 Map에 남으면 Geometry와 RGB가 같은 방향의 잘못된 pose update를 지지할 수 있다. 위 연구들만으로 두 residual이 동시에 감소하면서 GT 기준 pose error가 증가한다고 결론 내릴 수는 없다.
+
+---
+
+# Research Questions
+
+### RQ1. Common Map Error
+
+같은 keyframe에서 만든 여러 Map element가 하나의 pose error를 공유할 때, **어느 motion 방향**에서 Geometry와 RGB가 같은 잘못된 pose를 지지하는가?
+
+### RQ2. Adaptive Residual Fusion
+
+두 term의 일치가 **독립적인 관측**에서 온 것인지, **공통된 Map Error**에서 온 것인지 어떻게 구별하고 실시간 pose update에 반영할 것인가?
+
+???
+
+두 pilot에서 residual의 감소만으로 pose 개선을 확신하기 어렵다는 점을 확인했습니다. 원인을 분리하려면 같은 장면에서 Map Error만 통제해 바꿔야 합니다. RQ1은 그 원인과 영향을 확인하는 질문이고, RQ2는 이 결과를 실시간 추정에 사용할 수 있는지 묻는 질문입니다.
+
+두 term만으로 공통 bias를 식별하기 어려운 상황도 있습니다. 이 경우에는 confidence를 낮출 수 있는 범위와 독립적인 관측이 필요한 범위를 구분하겠습니다.
